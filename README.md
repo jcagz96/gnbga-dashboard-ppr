@@ -1,0 +1,48 @@
+# GNBGA PPR Dashboard
+
+Next.js + shadcn/ui dashboard for the **Multireforma** PPR held at [GNB Gestão de Ativos](https://www.gnbga.pt/).
+
+You sign in with your GNBGA credentials; the server logs in to gnbga.pt, downloads the
+**Carteiras → Pesquisa de Movimentos → Excel** export (full history since 2008), parses it and
+renders the dashboard.
+
+## What it shows
+
+- Current value, total contributed, total return and money-weighted annualized return (XIRR)
+- Contributions by **me** (`Multireforma`) vs **company** (`Multireforma-Empresa`) – all time, current year and previous year
+- Commissions (`Subs-Retroc. Comissão` movements) – all time and per year
+- Portfolio value vs. contributed over time (total or split by source)
+- Monthly contributions, yearly contributions + investment growth
+- Unit value (NAV) history vs. your average purchase cost
+- Year-by-year table and the full, filterable movements list
+- Download of the original Excel export
+
+## Setup
+
+```bash
+npm install
+# required: secret used to encrypt the session cookie (>= 32 chars)
+echo "SESSION_SECRET=$(node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")" > .env.local
+npm run dev
+```
+
+Open http://localhost:3000 and sign in with your GNBGA username/password.
+
+> Behind a TLS-intercepting proxy, run with `NODE_OPTIONS=--use-system-ca`.
+
+## How it works
+
+| Step | Implementation |
+| --- | --- |
+| Login | ASP.NET WebForms postback to `https://www.gnbga.pt/` (`src/lib/gnbga/client.ts`) |
+| Excel export | `Movimentos/Get_ListaMovimentos_DocumentID` → `DocumentClick/GetStoredDocumentByID.aspx` |
+| Current holdings | `Carteira/Get_ListaCarteirasFundosMovimentos` |
+| Parsing | `src/lib/gnbga/parse.ts` (the `.xls` is a UTF-16 tab-separated file) |
+| Metrics | `src/lib/gnbga/analytics.ts` |
+
+## Security
+
+- Your password is only sent to gnbga.pt during sign-in and is **never stored**.
+- Only the GNBGA session cookies are kept, encrypted (iron-session) in an `httpOnly` cookie.
+- When the GNBGA session expires you are asked to sign in again.
+- The app does not need any GNBGA credentials in `.env` files.
