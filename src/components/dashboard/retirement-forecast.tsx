@@ -1,6 +1,6 @@
 "use client";
 
-import { CalculatorIcon } from "lucide-react";
+import { CalculatorIcon, InfoIcon } from "lucide-react";
 import { useMemo, useState, useSyncExternalStore } from "react";
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 
@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { simulateRetirement, type ForecastResult } from "@/lib/forecast";
 import type { DashboardData } from "@/lib/gnbga/analytics";
 import { formatDate, formatEur, formatEurCompact, formatNumber, formatPct } from "@/lib/format";
@@ -106,7 +107,37 @@ export function RetirementForecast({ forecastBasis: basis, units, unitValue, val
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Retirement forecast</CardTitle>
+        <CardTitle className="flex items-center gap-1.5">
+          Retirement forecast
+          <Tooltip>
+            <TooltipTrigger
+              delay={100}
+              aria-label="How the retirement forecast works"
+              className="inline-flex size-5 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:outline-none"
+            >
+              <InfoIcon className="size-4" />
+            </TooltipTrigger>
+            <TooltipContent side="top" className="block max-w-sm space-y-2 p-3 leading-relaxed">
+              <p className="font-medium">How this forecast works</p>
+              <ul className="list-disc space-y-1 pl-4">
+                <li>
+                  Takes the last 12 months: average monthly contribution (you + company) minus the average commission gives the net
+                  monthly investment.
+                </li>
+                <li>Every month until your retirement date, that net amount buys units at the 12-month average unit cost.</li>
+                <li>Your current units plus the ones bought are valued at today&apos;s unit value.</li>
+                <li>
+                  The three scenarios only differ in how the unit price evolves each year: no growth, the last 12 months trend, or your
+                  historical annualized return (XIRR).
+                </li>
+                <li>
+                  Assumes contributions stay the same until retirement. Amounts are nominal (no inflation or taxes). It is a simulation,
+                  not advice.
+                </li>
+              </ul>
+            </TooltipContent>
+          </Tooltip>
+        </CardTitle>
         <CardDescription>
           Projects your PPR until retirement using the averages of the last 12 months ({formatDate(basis.windowStart)} –{" "}
           {formatDate(basis.windowEnd)})
