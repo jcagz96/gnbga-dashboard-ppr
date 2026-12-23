@@ -22,6 +22,7 @@ renders the dashboard.
   selected scenario. Inputs are remembered in the browser (localStorage) and the forecast
   is recalculated automatically on the next visit.
 - Download of the original Excel export
+- Light, dark or system theme (default: system), chosen from the header menu and remembered in the browser (localStorage)
 
 ## Setup
 
