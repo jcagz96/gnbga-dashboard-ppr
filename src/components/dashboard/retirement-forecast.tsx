@@ -1,7 +1,7 @@
 "use client";
 
 import { CalculatorIcon } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
@@ -16,6 +16,31 @@ import { formatDate, formatEur, formatEurCompact, formatNumber, formatPct } from
 import { cn } from "@/lib/utils";
 
 const STORAGE_KEY = "ppr-retirement-forecast";
+const STORAGE_EVENT = "ppr-retirement-forecast-change";
+
+type SavedInputs = { birthDate: string; retirementAge: number };
+
+function subscribeToSavedInputs(onChange: () => void) {
+  window.addEventListener("storage", onChange);
+  window.addEventListener(STORAGE_EVENT, onChange);
+  return () => {
+    window.removeEventListener("storage", onChange);
+    window.removeEventListener(STORAGE_EVENT, onChange);
+  };
+}
+
+const readSavedInputs = () => localStorage.getItem(STORAGE_KEY);
+
+function parseSavedInputs(raw: string | null): SavedInputs | null {
+  try {
+    const saved = JSON.parse(raw ?? "null") as Partial<SavedInputs> | null;
+    return typeof saved?.birthDate === "string" && typeof saved.retirementAge === "number"
+      ? { birthDate: saved.birthDate, retirementAge: saved.retirementAge }
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 const forecastConfig = {
   flat: { label: "No growth", color: "var(--chart-3)" },
@@ -37,42 +62,40 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
 }
 
 export function RetirementForecast({ forecastBasis: basis, units, unitValue, value, annualizedReturn }: Props) {
-  const birthRef = useRef<HTMLInputElement>(null);
-  const ageRef = useRef<HTMLInputElement>(null);
-  const [result, setResult] = useState<ForecastResult | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const savedRaw = useSyncExternalStore(subscribeToSavedInputs, readSavedInputs, () => null);
+  const saved = useMemo(() => parseSavedInputs(savedRaw), [savedRaw]);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
-  useEffect(() => {
+  const run = (inputs: SavedInputs): { result: ForecastResult | null; error: string | null } => {
     try {
-      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null") as { birthDate?: string; retirementAge?: number } | null;
-      if (saved?.birthDate && birthRef.current) birthRef.current.value = saved.birthDate;
-      if (saved?.retirementAge && ageRef.current) ageRef.current.value = String(saved.retirementAge);
-    } catch {
-      localStorage.removeItem(STORAGE_KEY);
-    }
-  }, []);
-
-  function calculate(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    const birthDate = String(form.get("birthDate") ?? "");
-    const retirementAge = Number(form.get("retirementAge"));
-    try {
-      const forecast = simulateRetirement({
+      const result = simulateRetirement({
         basis,
         currentUnits: units.total,
         currentUnitValue: unitValue,
         currentValue: value.total,
         annualizedReturn,
-        birthDate,
-        retirementAge,
+        ...inputs,
       });
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ birthDate, retirementAge }));
-      setResult(forecast);
-      setError(null);
+      return { result, error: null };
     } catch (e) {
-      setResult(null);
-      setError(e instanceof Error ? e.message : "Could not calculate the forecast.");
+      return { result: null, error: e instanceof Error ? e.message : "Could not calculate the forecast." };
+    }
+  };
+
+  // Saved inputs are recalculated on every load, so the forecast always reflects the latest data.
+  const savedForecast = saved ? run(saved) : { result: null, error: null };
+  const result = submitError ? null : savedForecast.result;
+  const error = submitError ?? savedForecast.error;
+
+  function calculate(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const inputs = { birthDate: String(form.get("birthDate") ?? ""), retirementAge: Number(form.get("retirementAge")) };
+    const { error } = run(inputs);
+    setSubmitError(error);
+    if (!error) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(inputs));
+      window.dispatchEvent(new Event(STORAGE_EVENT));
     }
   }
 
@@ -83,21 +106,22 @@ export function RetirementForecast({ forecastBasis: basis, units, unitValue, val
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Estimated retirement income</CardTitle>
+        <CardTitle>Retirement forecast</CardTitle>
         <CardDescription>
           Projects your PPR until retirement using the averages of the last 12 months ({formatDate(basis.windowStart)} –{" "}
           {formatDate(basis.windowEnd)})
         </CardDescription>
       </CardHeader>
       <CardContent className="grid gap-6">
-        <form onSubmit={calculate} className="flex flex-wrap items-end gap-4">
+        {/* Remount when the saved inputs load so the uncontrolled fields pick up their default values. */}
+        <form key={savedRaw ?? ""} onSubmit={calculate} className="flex flex-wrap items-end gap-4">
           <div className="grid gap-2">
             <Label htmlFor="birthDate">Date of birth</Label>
-            <Input ref={birthRef} id="birthDate" name="birthDate" type="date" required max={basis.windowEnd} className="w-44" />
+            <Input id="birthDate" name="birthDate" type="date" required max={basis.windowEnd} defaultValue={saved?.birthDate} className="w-44" />
           </div>
           <div className="grid gap-2">
             <Label htmlFor="retirementAge">Retirement age</Label>
-            <Input ref={ageRef} id="retirementAge" name="retirementAge" type="number" required min={1} max={120} step={1} placeholder="e.g. 67" className="w-32" />
+            <Input id="retirementAge" defaultValue={saved?.retirementAge} name="retirementAge" type="number" required min={1} max={120} step={1} placeholder="e.g. 67" className="w-32" />
           </div>
           <Button type="submit">
             <CalculatorIcon /> Calculate

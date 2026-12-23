@@ -18,7 +18,8 @@ renders the dashboard.
 - Retirement forecast: enter your date of birth and retirement age to project the PPR value at retirement.
   Each month the last-12-months average contribution (me + company) minus the average commission buys units
   at the last-12-months average unit cost, under three scenarios: no growth, last-12-months unit value trend
-  and historical annualized return (XIRR). Inputs are remembered in the browser (localStorage).
+  and historical annualized return (XIRR). Inputs are remembered in the browser (localStorage) and the forecast
+  is recalculated automatically on the next visit.
 - Download of the original Excel export
 
 ## Setup
