@@ -1,6 +1,8 @@
-import type { ForecastBasis } from "@/lib/gnbga/analytics";
+import type { ForecastBasis, Owner } from "@/lib/gnbga/analytics";
 
 export type ScenarioId = "flat" | "trend" | "xirr";
+
+const OWNERS: Owner[] = ["employee", "company"];
 
 export type Scenario = {
   id: ScenarioId;
@@ -12,7 +14,12 @@ export type Scenario = {
 
 export type ScenarioResult = Scenario & { finalValue: number | null; finalUnits: number | null };
 
-export type ForecastPoint = { date: string; age: number; contributed: number } & Partial<Record<ScenarioId, number>>;
+export type ForecastPoint = {
+  date: string;
+  age: number;
+  /** Projected value per source, for each scenario that could be simulated. */
+  bySource: Partial<Record<ScenarioId, Record<Owner, number>>>;
+} & Partial<Record<ScenarioId, number>>;
 
 export type ForecastResult = {
   retirementDate: string;
@@ -25,9 +32,8 @@ export type ForecastResult = {
 
 export type ForecastInput = {
   basis: ForecastBasis;
-  currentUnits: number;
+  currentUnits: Record<Owner, number>;
   currentUnitValue: number;
-  currentValue: number;
   annualizedReturn: number | null;
   birthDate: string;
   retirementAge: number;
@@ -88,7 +94,7 @@ export function buildScenarios(basis: ForecastBasis, annualizedReturn: number | 
  * 12-month average unit cost, and both purchase and market unit prices grow at the scenario rate.
  */
 export function simulateRetirement(input: ForecastInput): ForecastResult {
-  const { basis, currentUnits, currentUnitValue, currentValue, annualizedReturn, birthDate, retirementAge } = input;
+  const { basis, currentUnits, currentUnitValue, annualizedReturn, birthDate, retirementAge } = input;
   if (!ISO_DATE.test(birthDate)) throw new Error("Enter a valid date of birth.");
   if (!Number.isFinite(retirementAge) || retirementAge <= 0) throw new Error("Enter a valid retirement age.");
 
@@ -98,7 +104,10 @@ export function simulateRetirement(input: ForecastInput): ForecastResult {
   const months = monthsBetween(startDate, retirementDate);
   if (months <= 0) throw new Error("The retirement date must be at least one month in the future.");
 
-  const monthlyNet = basis.avgMonthlyContribution - basis.avgMonthlyCommission;
+  const monthlyNetBySource = Object.fromEntries(
+    OWNERS.map((o) => [o, basis.avgMonthlyContribution[o] - basis.avgMonthlyCommission[o]])
+  ) as Record<Owner, number>;
+  const monthlyNet = monthlyNetBySource.employee + monthlyNetBySource.company;
   const scenarios = buildScenarios(basis, annualizedReturn);
   const birth = parseIso(birthDate);
   const ageAt = (iso: string) => {
@@ -108,7 +117,7 @@ export function simulateRetirement(input: ForecastInput): ForecastResult {
 
   const pointAt = (month: number): ForecastPoint => {
     const date = month === months ? retirementDate : addMonths(startDate, month);
-    return { date, age: ageAt(date), contributed: currentValue + monthlyNet * month };
+    return { date, age: ageAt(date), bySource: {} };
   };
   const pointMonths: number[] = [];
   for (let month = 0; month <= months; month += 12) pointMonths.push(month);
@@ -121,13 +130,21 @@ export function simulateRetirement(input: ForecastInput): ForecastResult {
     const growth = (month: number) => Math.pow(1 + rate, month / 12);
     const marketValue = (units: number, month: number) => units * currentUnitValue * growth(month);
 
-    let units = currentUnits;
+    const units = { ...currentUnits };
     let pointIndex = 0;
     for (let month = 0; month <= months; month++) {
-      if (month > 0 && basis.avgUnitCost > 0) units += monthlyNet / (basis.avgUnitCost * growth(month));
-      if (pointMonths[pointIndex] === month) points[pointIndex++][scenario.id] = marketValue(units, month);
+      if (month > 0 && basis.avgUnitCost > 0) {
+        const unitCost = basis.avgUnitCost * growth(month);
+        for (const owner of OWNERS) units[owner] += monthlyNetBySource[owner] / unitCost;
+      }
+      if (pointMonths[pointIndex] === month) {
+        const point = points[pointIndex++];
+        point.bySource[scenario.id] = { employee: marketValue(units.employee, month), company: marketValue(units.company, month) };
+        point[scenario.id] = marketValue(units.employee + units.company, month);
+      }
     }
-    return { ...scenario, finalValue: marketValue(units, months), finalUnits: units };
+    const finalUnits = units.employee + units.company;
+    return { ...scenario, finalValue: marketValue(finalUnits, months), finalUnits };
   });
 
   return {

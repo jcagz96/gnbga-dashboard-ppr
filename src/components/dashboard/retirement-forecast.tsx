@@ -2,7 +2,7 @@
 
 import { CalculatorIcon, InfoIcon } from "lucide-react";
 import { useMemo, useState, useSyncExternalStore } from "react";
-import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
+import { Area, AreaChart, CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
@@ -10,8 +10,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { simulateRetirement, type ForecastResult } from "@/lib/forecast";
+import { simulateRetirement, type ForecastResult, type ScenarioId } from "@/lib/forecast";
 import type { DashboardData } from "@/lib/gnbga/analytics";
 import { formatDate, formatEur, formatEurCompact, formatNumber, formatPct } from "@/lib/format";
 import { cn } from "@/lib/utils";
@@ -47,8 +48,99 @@ const forecastConfig = {
   flat: { label: "No growth", color: "var(--chart-3)" },
   trend: { label: "Last 12 months trend", color: "var(--chart-1)" },
   xirr: { label: "Historical return", color: "var(--chart-2)" },
-  contributed: { label: "Current value + net contributions", color: "var(--muted-foreground)" },
 } satisfies ChartConfig;
+
+const sourceConfig = {
+  employee: { label: "Me (Multireforma)", color: "var(--chart-1)" },
+  company: { label: "Company (Multireforma-Empresa)", color: "var(--chart-2)" },
+} satisfies ChartConfig;
+
+const eurTooltip = (config: ChartConfig) => (
+  <ChartTooltipContent
+    formatter={(v, name, item) => (
+      <div className="flex w-full items-center justify-between gap-4">
+        <span className="flex items-center gap-1.5 text-muted-foreground">
+          <span className="size-2.5 rounded-[2px]" style={{ background: item.color }} />
+          {config[String(name)]?.label ?? name}
+        </span>
+        <span className="font-mono font-medium tabular-nums text-foreground">{formatEur(Number(v))}</span>
+      </div>
+    )}
+  />
+);
+
+const pointLabel = (_: unknown, payload?: ReadonlyArray<{ payload?: { date?: string; age?: number } }>) =>
+  payload?.[0]?.payload?.date ? `${formatDate(payload[0].payload.date)} · age ${payload[0].payload.age}` : "";
+
+function ForecastChart({ result }: { result: ForecastResult }) {
+  const [view, setView] = useState<"scenarios" | "source">("scenarios");
+  const available = result.scenarios.filter((s) => s.finalValue !== null);
+  const [picked, setPicked] = useState<ScenarioId>("trend");
+  const scenarioId = available.some((s) => s.id === picked) ? picked : available[0]?.id;
+  const sourceData = scenarioId
+    ? result.points.map((p) => ({ date: p.date, age: p.age, ...p.bySource[scenarioId] }))
+    : [];
+  const xAxis = <XAxis dataKey="date" tickLine={false} axisLine={false} minTickGap={32} tickFormatter={(d: string) => d.slice(0, 4)} />;
+  const yAxis = <YAxis tickLine={false} axisLine={false} width={80} tickFormatter={(v: number) => formatEurCompact(v)} />;
+
+  return (
+    <div className="grid gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Tabs value={view} onValueChange={(v) => setView(v as typeof view)}>
+          <TabsList>
+            <TabsTrigger value="scenarios">Scenarios</TabsTrigger>
+            <TabsTrigger value="source">By source</TabsTrigger>
+          </TabsList>
+        </Tabs>
+        {view === "source" && available.length > 0 && (
+          <Tabs value={scenarioId} onValueChange={(v) => setPicked(v as ScenarioId)}>
+            <TabsList>
+              {available.map((s) => (
+                <TabsTrigger key={s.id} value={s.id}>
+                  {s.label}
+                </TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+        )}
+      </div>
+      {view === "scenarios" ? (
+        <ChartContainer config={forecastConfig} className="aspect-auto h-80 w-full">
+          <LineChart data={result.points} margin={{ left: 8, right: 16, top: 8 }}>
+            <CartesianGrid vertical={false} />
+            {xAxis}
+            {yAxis}
+            <ChartTooltip content={eurTooltip(forecastConfig)} labelFormatter={pointLabel} />
+            <ChartLegend content={<ChartLegendContent />} />
+            {available.map((s) => (
+              <Line key={s.id} dataKey={s.id} type="monotone" stroke={`var(--color-${s.id})`} strokeWidth={2} dot={false} />
+            ))}
+          </LineChart>
+        </ChartContainer>
+      ) : (
+        <ChartContainer config={sourceConfig} className="aspect-auto h-80 w-full">
+          <AreaChart data={sourceData} margin={{ left: 8, right: 16, top: 8 }}>
+            <defs>
+              {(["employee", "company"] as const).map((key) => (
+                <linearGradient key={key} id={`forecast-fill-${key}`} x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="5%" stopColor={`var(--color-${key})`} stopOpacity={0.5} />
+                  <stop offset="95%" stopColor={`var(--color-${key})`} stopOpacity={0.05} />
+                </linearGradient>
+              ))}
+            </defs>
+            <CartesianGrid vertical={false} />
+            {xAxis}
+            {yAxis}
+            <ChartTooltip content={eurTooltip(sourceConfig)} labelFormatter={pointLabel} />
+            <ChartLegend content={<ChartLegendContent />} />
+            <Area dataKey="company" stackId="s" type="monotone" stroke="var(--color-company)" fill="url(#forecast-fill-company)" strokeWidth={2} />
+            <Area dataKey="employee" stackId="s" type="monotone" stroke="var(--color-employee)" fill="url(#forecast-fill-employee)" strokeWidth={2} />
+          </AreaChart>
+        </ChartContainer>
+      )}
+    </div>
+  );
+}
 
 type Props = Pick<DashboardData, "forecastBasis" | "units" | "unitValue" | "value" | "annualizedReturn">;
 
@@ -71,9 +163,8 @@ export function RetirementForecast({ forecastBasis: basis, units, unitValue, val
     try {
       const result = simulateRetirement({
         basis,
-        currentUnits: units.total,
+        currentUnits: units,
         currentUnitValue: unitValue,
-        currentValue: value.total,
         annualizedReturn,
         ...inputs,
       });
@@ -100,7 +191,7 @@ export function RetirementForecast({ forecastBasis: basis, units, unitValue, val
     }
   }
 
-  const monthlyNet = basis.avgMonthlyContribution - basis.avgMonthlyCommission;
+  const monthlyNet = basis.avgMonthlyContribution.total - basis.avgMonthlyCommission.total;
   const years = result ? Math.floor(result.months / 12) : 0;
   const remainingMonths = result ? result.months % 12 : 0;
 
@@ -160,8 +251,12 @@ export function RetirementForecast({ forecastBasis: basis, units, unitValue, val
         </form>
 
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <Stat label="Avg. monthly contribution" value={formatEur(basis.avgMonthlyContribution)} hint="Me + company, last 12 months" />
-          <Stat label="Avg. monthly commission" value={`− ${formatEur(basis.avgMonthlyCommission)}`} hint="Subtracted from each contribution" />
+          <Stat
+            label="Avg. monthly contribution"
+            value={formatEur(basis.avgMonthlyContribution.total)}
+            hint={`Me ${formatEur(basis.avgMonthlyContribution.employee)} · Company ${formatEur(basis.avgMonthlyContribution.company)}`}
+          />
+          <Stat label="Avg. monthly commission" value={`− ${formatEur(basis.avgMonthlyCommission.total)}`} hint="Subtracted from each contribution" />
           <Stat label="Net monthly investment" value={formatEur(monthlyNet)} hint={`Buys units at € ${formatNumber(basis.avgUnitCost)} (12-month avg. cost)`} />
           <Stat
             label="Unit value, last 12 months"
@@ -211,38 +306,7 @@ export function RetirementForecast({ forecastBasis: basis, units, unitValue, val
                 </div>
               ))}
             </div>
-            <ChartContainer config={forecastConfig} className="aspect-auto h-80 w-full">
-              <LineChart data={result.points} margin={{ left: 8, right: 16, top: 8 }}>
-                <CartesianGrid vertical={false} />
-                <XAxis dataKey="date" tickLine={false} axisLine={false} minTickGap={32} tickFormatter={(d: string) => d.slice(0, 4)} />
-                <YAxis tickLine={false} axisLine={false} width={80} tickFormatter={(v: number) => formatEurCompact(v)} />
-                <ChartTooltip
-                  content={
-                    <ChartTooltipContent
-                      formatter={(v, name, item) => (
-                        <div className="flex w-full items-center justify-between gap-4">
-                          <span className="flex items-center gap-1.5 text-muted-foreground">
-                            <span className="size-2.5 rounded-[2px]" style={{ background: item.color }} />
-                            {forecastConfig[name as keyof typeof forecastConfig]?.label ?? name}
-                          </span>
-                          <span className="font-mono font-medium tabular-nums text-foreground">{formatEur(Number(v))}</span>
-                        </div>
-                      )}
-                    />
-                  }
-                  labelFormatter={(_, payload) =>
-                    payload?.[0] ? `${formatDate(String(payload[0].payload.date))} · age ${payload[0].payload.age}` : ""
-                  }
-                />
-                <ChartLegend content={<ChartLegendContent />} />
-                <Line dataKey="contributed" type="monotone" stroke="var(--color-contributed)" strokeDasharray="4 4" strokeWidth={1.5} dot={false} />
-                {result.scenarios
-                  .filter((s) => s.finalValue !== null)
-                  .map((s) => (
-                    <Line key={s.id} dataKey={s.id} type="monotone" stroke={`var(--color-${s.id})`} strokeWidth={2} dot={false} />
-                  ))}
-              </LineChart>
-            </ChartContainer>
+            <ForecastChart result={result} />
             <p className="text-xs text-muted-foreground">
               Simulation, not advice: each month the net contribution buys units at the 12-month average unit cost; units are valued at
               today&apos;s unit value. Both prices grow at the scenario rate. Amounts are nominal (no inflation or taxes).

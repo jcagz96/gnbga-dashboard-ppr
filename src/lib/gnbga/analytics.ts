@@ -55,8 +55,8 @@ export type DashboardData = {
 export type ForecastBasis = {
   windowStart: string;
   windowEnd: string;
-  avgMonthlyContribution: number;
-  avgMonthlyCommission: number;
+  avgMonthlyContribution: SplitTotals;
+  avgMonthlyCommission: SplitTotals;
   /** Average price paid per unit by the contributions in the window. */
   avgUnitCost: number;
   /** Unit value change over the window, or null when there is no unit value from 12 months ago. */
@@ -243,18 +243,24 @@ export function buildDashboard(
   const windowStart = windowStartDate.toISOString().slice(0, 10);
   const inWindow = (m: ClassifiedMovement) => m.date > windowStart && m.date <= valuationDate;
   const windowContributions = contributionMovements.filter(inWindow);
-  const windowContributed = windowContributions.reduce((a, m) => a + m.amount, 0);
+  const windowContributed = sumBy(windowContributions, () => true);
   const windowUnits = windowContributions.reduce((a, m) => a + m.units, 0);
-  const windowCommissions = movements
-    .filter((m) => m.kind === "rebate" && inWindow(m))
-    .reduce((a, m) => a + Math.abs(m.amount), 0);
+  const windowCommissions = sumBy(
+    movements.filter((m) => m.kind === "rebate" && inWindow(m)).map((m) => ({ ...m, amount: Math.abs(m.amount) })),
+    () => true
+  );
   const unitValueYearAgo = unitValueHistory.filter((p) => p.date <= windowStart).at(-1)?.unitValue;
+  const monthlyAverage = ({ employee, company }: SplitTotals): SplitTotals => ({
+    employee: employee / 12,
+    company: company / 12,
+    total: (employee + company) / 12,
+  });
   const forecastBasis: ForecastBasis = {
     windowStart,
     windowEnd: valuationDate,
-    avgMonthlyContribution: round(windowContributed / 12),
-    avgMonthlyCommission: round(windowCommissions / 12),
-    avgUnitCost: windowUnits ? windowContributed / windowUnits : unitValue,
+    avgMonthlyContribution: monthlyAverage(windowContributed),
+    avgMonthlyCommission: monthlyAverage(windowCommissions),
+    avgUnitCost: windowUnits ? windowContributed.total / windowUnits : unitValue,
     unitValueChange12m: unitValueYearAgo ? unitValue / unitValueYearAgo - 1 : null,
   };
 
