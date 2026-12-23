@@ -47,7 +47,20 @@ export type DashboardData = {
   monthly: Array<{ month: string; employee: number; company: number }>;
   timeline: Array<{ date: string; value: number; invested: number; employee: number; company: number }>;
   unitValueHistory: Array<{ date: string; unitValue: number }>;
+  forecastBasis: ForecastBasis;
   movements: ClassifiedMovement[];
+};
+
+/** Last-12-months averages used to project the PPR until retirement. */
+export type ForecastBasis = {
+  windowStart: string;
+  windowEnd: string;
+  avgMonthlyContribution: number;
+  avgMonthlyCommission: number;
+  /** Average price paid per unit by the contributions in the window. */
+  avgUnitCost: number;
+  /** Unit value change over the window, or null when there is no unit value from 12 months ago. */
+  unitValueChange12m: number | null;
 };
 
 export const ownerOf = (fund: string): Owner => (/empresa/i.test(fund) ? "company" : "employee");
@@ -225,6 +238,26 @@ export function buildDashboard(
     return { year, ...c, rebates: r.total, endValue, growth };
   });
 
+  const windowStartDate = new Date(`${valuationDate}T00:00:00Z`);
+  windowStartDate.setUTCFullYear(windowStartDate.getUTCFullYear() - 1);
+  const windowStart = windowStartDate.toISOString().slice(0, 10);
+  const inWindow = (m: ClassifiedMovement) => m.date > windowStart && m.date <= valuationDate;
+  const windowContributions = contributionMovements.filter(inWindow);
+  const windowContributed = windowContributions.reduce((a, m) => a + m.amount, 0);
+  const windowUnits = windowContributions.reduce((a, m) => a + m.units, 0);
+  const windowCommissions = movements
+    .filter((m) => m.kind === "rebate" && inWindow(m))
+    .reduce((a, m) => a + Math.abs(m.amount), 0);
+  const unitValueYearAgo = unitValueHistory.filter((p) => p.date <= windowStart).at(-1)?.unitValue;
+  const forecastBasis: ForecastBasis = {
+    windowStart,
+    windowEnd: valuationDate,
+    avgMonthlyContribution: round(windowContributed / 12),
+    avgMonthlyCommission: round(windowCommissions / 12),
+    avgUnitCost: windowUnits ? windowContributed / windowUnits : unitValue,
+    unitValueChange12m: unitValueYearAgo ? unitValue / unitValueYearAgo - 1 : null,
+  };
+
   const flows = contributionMovements.map((m) => ({ date: m.date, amount: -m.amount }));
   for (const m of movements) if (m.kind === "withdrawal") flows.push({ date: m.date, amount: m.amount });
   flows.sort((a, b) => a.date.localeCompare(b.date));
@@ -259,6 +292,7 @@ export function buildDashboard(
     monthly,
     timeline,
     unitValueHistory,
+    forecastBasis,
     movements: [...movements].reverse(),
   };
 }

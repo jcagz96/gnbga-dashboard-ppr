@@ -12,6 +12,7 @@ import {
   YearlyChart,
 } from "@/components/dashboard/charts";
 import { MovementsTable } from "@/components/dashboard/movements-table";
+import { RetirementForecast } from "@/components/dashboard/retirement-forecast";
 import { ContributionsSummary, KpiGrid, YearlyTable } from "@/components/dashboard/summary";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -98,6 +99,13 @@ export default async function DashboardPage() {
         </div>
         <YearlyTable data={data} />
         <MovementsTable movements={data.movements} />
+        <RetirementForecast
+          forecastBasis={data.forecastBasis}
+          units={data.units}
+          unitValue={data.unitValue}
+          value={data.value}
+          annualizedReturn={data.annualizedReturn}
+        />
         <p className="pb-4 text-center text-xs text-muted-foreground">
           Data fetched live from gnbga.pt (Excel export of “Pesquisa de Movimentos” + current holdings). “Commissions”
           are the <em>Subs-Retroc. Comissão</em> movements credited to the fund.

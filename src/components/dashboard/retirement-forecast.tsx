@@ -1,0 +1,200 @@
+"use client";
+
+import { CalculatorIcon } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { CartesianGrid, Line, LineChart, XAxis, YAxis } from "recharts";
+
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { ChartContainer, ChartLegend, ChartLegendContent, ChartTooltip, ChartTooltipContent, type ChartConfig } from "@/components/ui/chart";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { simulateRetirement, type ForecastResult } from "@/lib/forecast";
+import type { DashboardData } from "@/lib/gnbga/analytics";
+import { formatDate, formatEur, formatEurCompact, formatNumber, formatPct } from "@/lib/format";
+import { cn } from "@/lib/utils";
+
+const STORAGE_KEY = "ppr-retirement-forecast";
+
+const forecastConfig = {
+  flat: { label: "No growth", color: "var(--chart-3)" },
+  trend: { label: "Last 12 months trend", color: "var(--chart-1)" },
+  xirr: { label: "Historical return", color: "var(--chart-2)" },
+  contributed: { label: "Current value + net contributions", color: "var(--muted-foreground)" },
+} satisfies ChartConfig;
+
+type Props = Pick<DashboardData, "forecastBasis" | "units" | "unitValue" | "value" | "annualizedReturn">;
+
+function Stat({ label, value, hint }: { label: string; value: string; hint?: string }) {
+  return (
+    <div className="rounded-lg border p-3">
+      <div className="text-xs text-muted-foreground">{label}</div>
+      <div className="mt-1 font-semibold tabular-nums">{value}</div>
+      {hint && <div className="text-xs text-muted-foreground">{hint}</div>}
+    </div>
+  );
+}
+
+export function RetirementForecast({ forecastBasis: basis, units, unitValue, value, annualizedReturn }: Props) {
+  const birthRef = useRef<HTMLInputElement>(null);
+  const ageRef = useRef<HTMLInputElement>(null);
+  const [result, setResult] = useState<ForecastResult | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null") as { birthDate?: string; retirementAge?: number } | null;
+      if (saved?.birthDate && birthRef.current) birthRef.current.value = saved.birthDate;
+      if (saved?.retirementAge && ageRef.current) ageRef.current.value = String(saved.retirementAge);
+    } catch {
+      localStorage.removeItem(STORAGE_KEY);
+    }
+  }, []);
+
+  function calculate(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const birthDate = String(form.get("birthDate") ?? "");
+    const retirementAge = Number(form.get("retirementAge"));
+    try {
+      const forecast = simulateRetirement({
+        basis,
+        currentUnits: units.total,
+        currentUnitValue: unitValue,
+        currentValue: value.total,
+        annualizedReturn,
+        birthDate,
+        retirementAge,
+      });
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ birthDate, retirementAge }));
+      setResult(forecast);
+      setError(null);
+    } catch (e) {
+      setResult(null);
+      setError(e instanceof Error ? e.message : "Could not calculate the forecast.");
+    }
+  }
+
+  const monthlyNet = basis.avgMonthlyContribution - basis.avgMonthlyCommission;
+  const years = result ? Math.floor(result.months / 12) : 0;
+  const remainingMonths = result ? result.months % 12 : 0;
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Estimated retirement income</CardTitle>
+        <CardDescription>
+          Projects your PPR until retirement using the averages of the last 12 months ({formatDate(basis.windowStart)} –{" "}
+          {formatDate(basis.windowEnd)})
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-6">
+        <form onSubmit={calculate} className="flex flex-wrap items-end gap-4">
+          <div className="grid gap-2">
+            <Label htmlFor="birthDate">Date of birth</Label>
+            <Input ref={birthRef} id="birthDate" name="birthDate" type="date" required max={basis.windowEnd} className="w-44" />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor="retirementAge">Retirement age</Label>
+            <Input ref={ageRef} id="retirementAge" name="retirementAge" type="number" required min={1} max={120} step={1} placeholder="e.g. 67" className="w-32" />
+          </div>
+          <Button type="submit">
+            <CalculatorIcon /> Calculate
+          </Button>
+        </form>
+
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+          <Stat label="Avg. monthly contribution" value={formatEur(basis.avgMonthlyContribution)} hint="Me + company, last 12 months" />
+          <Stat label="Avg. monthly commission" value={`− ${formatEur(basis.avgMonthlyCommission)}`} hint="Subtracted from each contribution" />
+          <Stat label="Net monthly investment" value={formatEur(monthlyNet)} hint={`Buys units at € ${formatNumber(basis.avgUnitCost)} (12-month avg. cost)`} />
+          <Stat
+            label="Unit value, last 12 months"
+            value={basis.unitValueChange12m === null ? "–" : formatPct(basis.unitValueChange12m)}
+            hint={`Today € ${formatNumber(unitValue)} · XIRR ${annualizedReturn === null ? "–" : formatPct(annualizedReturn)}`}
+          />
+        </div>
+
+        {error && (
+          <Alert variant="destructive">
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        )}
+
+        {result && (
+          <>
+            <p className="text-sm text-muted-foreground">
+              Retirement on <span className="font-medium text-foreground">{formatDate(result.retirementDate)}</span> · {years} year
+              {years === 1 ? "" : "s"}
+              {remainingMonths ? ` and ${remainingMonths} month${remainingMonths === 1 ? "" : "s"}` : ""} from now · {formatEur(result.totalNetContributions)} of future
+              net contributions on top of today&apos;s {formatEur(value.total)}
+            </p>
+            {result.monthlyNet <= 0 && (
+              <Alert>
+                <AlertDescription>
+                  There is no positive net contribution in the last 12 months, so the forecast only grows the units you already hold.
+                </AlertDescription>
+              </Alert>
+            )}
+            <div className="grid gap-3 md:grid-cols-3">
+              {result.scenarios.map((s) => (
+                <div key={s.id} className="rounded-lg border p-4">
+                  <div className="flex items-center gap-1.5 text-sm font-medium">
+                    <span className="size-2.5 rounded-[2px]" style={{ background: forecastConfig[s.id].color }} />
+                    {s.label}
+                  </div>
+                  <div className="text-xs text-muted-foreground">
+                    {s.description}
+                    {s.annualRate !== null && ` (${formatPct(s.annualRate)}/year)`}
+                  </div>
+                  <div className={cn("mt-3 text-2xl font-semibold tracking-tight tabular-nums", s.finalValue === null && "text-muted-foreground")}>
+                    {s.finalValue === null ? "Not enough history" : formatEur(s.finalValue)}
+                  </div>
+                  {s.finalUnits !== null && (
+                    <div className="text-xs text-muted-foreground tabular-nums">{formatNumber(s.finalUnits, 2)} units at retirement</div>
+                  )}
+                </div>
+              ))}
+            </div>
+            <ChartContainer config={forecastConfig} className="aspect-auto h-80 w-full">
+              <LineChart data={result.points} margin={{ left: 8, right: 16, top: 8 }}>
+                <CartesianGrid vertical={false} />
+                <XAxis dataKey="date" tickLine={false} axisLine={false} minTickGap={32} tickFormatter={(d: string) => d.slice(0, 4)} />
+                <YAxis tickLine={false} axisLine={false} width={80} tickFormatter={(v: number) => formatEurCompact(v)} />
+                <ChartTooltip
+                  content={
+                    <ChartTooltipContent
+                      formatter={(v, name, item) => (
+                        <div className="flex w-full items-center justify-between gap-4">
+                          <span className="flex items-center gap-1.5 text-muted-foreground">
+                            <span className="size-2.5 rounded-[2px]" style={{ background: item.color }} />
+                            {forecastConfig[name as keyof typeof forecastConfig]?.label ?? name}
+                          </span>
+                          <span className="font-mono font-medium tabular-nums text-foreground">{formatEur(Number(v))}</span>
+                        </div>
+                      )}
+                    />
+                  }
+                  labelFormatter={(_, payload) =>
+                    payload?.[0] ? `${formatDate(String(payload[0].payload.date))} · age ${payload[0].payload.age}` : ""
+                  }
+                />
+                <ChartLegend content={<ChartLegendContent />} />
+                <Line dataKey="contributed" type="monotone" stroke="var(--color-contributed)" strokeDasharray="4 4" strokeWidth={1.5} dot={false} />
+                {result.scenarios
+                  .filter((s) => s.finalValue !== null)
+                  .map((s) => (
+                    <Line key={s.id} dataKey={s.id} type="monotone" stroke={`var(--color-${s.id})`} strokeWidth={2} dot={false} />
+                  ))}
+              </LineChart>
+            </ChartContainer>
+            <p className="text-xs text-muted-foreground">
+              Simulation, not advice: each month the net contribution buys units at the 12-month average unit cost; units are valued at
+              today&apos;s unit value. Both prices grow at the scenario rate. Amounts are nominal (no inflation or taxes).
+            </p>
+          </>
+        )}
+      </CardContent>
+    </Card>
+  );
+}
