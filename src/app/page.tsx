@@ -14,6 +14,7 @@ import {
 import { MovementsTable } from "@/components/dashboard/movements-table";
 import { RetirementForecast } from "@/components/dashboard/retirement-forecast";
 import { ContributionsSummary, KpiGrid, YearlyTable } from "@/components/dashboard/summary";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button, buttonVariants } from "@/components/ui/button";
 import type { DashboardData } from "@/lib/gnbga/analytics";
@@ -47,6 +48,7 @@ export default async function DashboardPage() {
               <LogOutIcon /> Sign out
             </Button>
           </form>
+          <ThemeToggle />
         </div>
       </main>
     );
@@ -71,6 +73,7 @@ export default async function DashboardPage() {
             <a href="/api/export" className={buttonVariants({ variant: "outline", size: "sm" })}>
               <DownloadIcon /> Excel
             </a>
+            <ThemeToggle />
             <form action={logoutAction}>
               <Button type="submit" variant="ghost" size="sm">
                 <LogOutIcon /> Sign out

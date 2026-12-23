@@ -3,6 +3,7 @@ import { Suspense } from "react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "@/components/ui/card";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { LoginForm } from "./login-form";
 
 export const metadata = { title: "Sign in · PPR Dashboard" };
@@ -19,7 +20,10 @@ async function ExpiredNotice({ searchParams }: { searchParams: PageProps<"/login
 
 export default function LoginPage({ searchParams }: PageProps<"/login">) {
   return (
-    <main className="flex min-h-svh items-center justify-center bg-gradient-to-br from-teal-50 via-background to-background p-6 dark:from-teal-950/40">
+    <main className="relative flex min-h-svh items-center justify-center bg-gradient-to-br from-teal-50 via-background to-background p-6 dark:from-teal-950/40">
+      <div className="absolute top-4 right-4">
+        <ThemeToggle />
+      </div>
       <Card className="w-full max-w-sm">
         <CardHeader>
           <div className="mb-2 flex size-10 items-center justify-center rounded-lg bg-teal-600 text-white">
